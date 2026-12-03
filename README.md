@@ -33,7 +33,7 @@ Converte textos e documentos em **áudio com qualidade de estúdio** usando **vo
 
 ## Destaques
 
-- **Vozes neurais gratuitas, sem chave de API**: Microsoft Edge Neural (online) e **Piper** (100% offline), com gTTS e eSpeak NG como reserva.
+- **Vozes neurais gratuitas, sem chave de API**: Microsoft Edge Neural (online) e **Piper** (offline após baixar o modelo), com gTTS e eSpeak NG como reserva.
 - **Fallback automático**: se a internet cair ou um serviço falhar, o próximo motor assume sozinho, sem intervenção.
 - **Pós-produção profissional com FFmpeg**: reamostragem SoX, velocidade e tom com Rubber Band (preservando formantes), remoção de silêncios, EQ de presença, de-esser, compressor, **loudness EBU R128 em 2 passagens**, trilha de fundo com **ducking automático**, vinhetas, capas e **capítulos**.
 - **Entregáveis prontos**: MP3, M4B (audiobook), M4A, Opus, FLAC e WAV; legendas **SRT/WebVTT**; **vídeo MP4** (16:9, 9:16 ou 1:1) com forma de onda, título e legendas embutidas; imagem da forma de onda; relatório técnico.
@@ -43,38 +43,82 @@ Converte textos e documentos em **áudio com qualidade de estúdio** usando **vo
 
 ## Início rápido
 
-### Opção 1 — Docker (recomendado: nada para instalar além do Docker)
+Se ainda precisar baixar o repositório, clone-o e entre na pasta.
 
-```bash
+```text
 git clone https://github.com/italofelipe01/texto_to_audio.git
 cd texto_to_audio
-docker compose up -d --build
 ```
 
-- Interface web: **http://localhost:8000**
-- Pasta monitorada: coloque arquivos em `./data/entrada` e pegue o resultado em `./data/saida`.
+Para as duas opções abaixo, use a raiz do repositório, onde estão `pyproject.toml` e `docker-compose.yml`.
 
-A imagem já inclui FFmpeg completo, eSpeak NG e a voz offline `pt_BR-faber-medium` (Piper).
+### Opção 1 — Docker no Windows, Linux ou macOS
+
+Use o Docker Desktop ou o Docker Engine com o plugin Compose. No Windows, deixe o Docker Desktop rodando no modo de contêineres Linux. Estes comandos rodam no terminal do host. O Python, o FFmpeg e o eSpeak NG já vêm na imagem.
+
+```text
+docker compose version
+docker compose up -d --build
+docker compose ps
+docker compose exec web tta doctor
+```
+
+- Abra **http://localhost:8000**. A variável `TTA_PORT` no `.env` altera a porta no host.
+- O serviço `watcher` monitora `data/entrada` e grava o resultado em `data/saida`, na raiz do repositório.
+- Use `docker compose logs -f web watcher` para acompanhar os serviços e `docker compose down` para encerrá-los.
+
+A build tenta baixar a voz Piper `pt_BR-faber-medium`. Se o download falhar durante a build, rode `docker compose exec web tta download-voice pt_BR-faber-medium` com internet para salvar a voz no volume de dados antes de usá-la offline.
 
 ### Opção 2 — Instalação local
 
-Requisitos: **Python 3.11+** e **FFmpeg 6+** no PATH.
+Use **Python 3.11 ou mais recente**. Instale o **FFmpeg 6 ou mais recente** e confira se `ffmpeg -version` e `ffprobe -version` funcionam no seu terminal.
 
-```bash
-# FFmpeg
-sudo apt install ffmpeg            # Ubuntu/Debian
-brew install ffmpeg                # macOS
-winget install Gyan.FFmpeg         # Windows
+- Ubuntu/Debian — `sudo apt install python3-venv ffmpeg`. Confira a versão do FFmpeg fornecida pela sua distribuição.
+- macOS — `brew install ffmpeg`, se você usa Homebrew.
+- Windows — `winget install --id Gyan.FFmpeg --exact`. Abra outro terminal após instalar para recarregar o `PATH`.
 
-# Projeto (interface web + PDF + voz offline)
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[all]"
+Crie e ative o ambiente com o bloco do seu terminal. Depois, siga para [Instalar e executar na `.venv` ativa](#instalar-e-executar-na-venv-ativa).
 
-tta doctor        # confere FFmpeg, filtros e motores de voz
-tta serve         # interface web em http://127.0.0.1:8000
+#### Windows com PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 ```
 
-> `pip install -r requirements.txt` também funciona (instala web + PDF, sem o Piper).
+Se a política de execução bloquear o `Activate.ps1`, use os comandos abaixo. Nos demais exemplos do README, substitua `python` por `.\.venv\Scripts\python.exe` e `tta` por `.\.venv\Scripts\tta.exe`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[all]"
+.\.venv\Scripts\tta.exe doctor
+.\.venv\Scripts\tta.exe serve
+```
+
+#### Windows com Prompt de Comando (cmd.exe)
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate.bat
+```
+
+#### Linux e macOS com Bash ou Zsh
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+#### Instalar e executar na `.venv` ativa
+
+```text
+python -m pip install -e ".[all]"
+tta doctor
+tta serve
+```
+
+`.[all]` instala a interface web, o suporte a PDF e o Piper. Para instalar só a interface web e o suporte a PDF, use `python -m pip install -r requirements.txt`. Depois de executar `serve`, abra **http://127.0.0.1:8000**.
+
+Para usar o Piper offline, baixe o modelo com `tta download-voice pt_BR-faber-medium` enquanto ainda há internet. Escolha **Piper** na interface ou execute `tta synth exemplos/exemplo.md --engine piper --no-fallback` para limitar a conversão ao Piper pela linha de comando.
 
 ## Interface web
 
@@ -94,7 +138,9 @@ O resultado aparece com player (forma de onda clicável, velocidade 0,75×–2×
 
 ## Linha de comando
 
-```bash
+Com a `.venv` ativa, execute `tta` no terminal. No Docker, use `docker compose exec web tta` para comandos como `doctor` e `presets`. Para converter arquivos com esse comando no Docker, coloque-os no diretório `data` do host e informe os caminhos correspondentes em `/data` no contêiner.
+
+```text
 # Texto direto
 tta synth -t "Olá! Este é um teste." --play
 
@@ -109,10 +155,9 @@ tta synth episodio.md --preset podcast --music trilha.mp3 --intro vinheta.mp3 --
 
 # Vídeo vertical para Reels/Shorts com legendas embutidas
 tta synth post.txt --preset shorts --background fundo.jpg
-
-# Ler da entrada padrão
-cat artigo.txt | tta synth - --formats mp3,opus
 ```
+
+Para ler da entrada padrão no Bash, use `cat artigo.txt | tta synth - --formats mp3,opus`. Para abrir o mesmo arquivo diretamente em qualquer terminal, use `tta synth artigo.txt --formats "mp3,opus"`. A opção `--play` requer `ffplay` no `PATH`.
 
 Outros comandos:
 
@@ -131,7 +176,7 @@ Todas as opções: `tta synth --help`. O comando antigo continua funcionando:
 
 ## Automação: pasta monitorada
 
-```bash
+```text
 tta watch data/entrada -o data/saida --preset audiobook
 ```
 
@@ -143,14 +188,14 @@ data/entrada/falhas/       ← originais + livro.pdf.erro.txt explicando o probl
 data/saida/livro/          ← áudio, legendas, vídeo e relatório
 ```
 
-O arquivo de opções (`<mesmo-nome>.json`) aceita os mesmos campos da API, e caminhos relativos (capa, trilha) são resolvidos a partir da pasta de entrada. Veja [`exemplos/audiobook.json`](exemplos/audiobook.json). No Docker, o serviço `watcher` já faz isso continuamente.
+O arquivo de opções (`<mesmo-nome>.json`) aceita os campos de `options` da API e também caminhos para arquivos auxiliares como capa e trilha. Os caminhos relativos partem da pasta de entrada. Veja [`exemplos/audiobook.json`](exemplos/audiobook.json) e ajuste `cover` para apontar para uma imagem existente ou remova esse campo. No Docker, o serviço `watcher` já monitora a pasta continuamente.
 
 ## Perfis prontos
 
-| Perfil | Saídas | Loudness | Detalhes |
+| Perfil | Saídas principais | Loudness | Detalhes |
 |---|---|---|---|
 | `padrao` | MP3 + SRT/VTT | -16 LUFS / -1,5 dBTP | Voz tratada, capítulos |
-| `audiobook` | M4B + MP3 | -18 LUFS / -3 dBTP | 44,1 kHz, ritmo -5%, pausas longas, capítulos (compatível com o padrão ACX) |
+| `audiobook` | M4B + MP3 | -18 LUFS / -3 dBTP | 44,1 kHz, ritmo -5%, pausas longas e capítulos |
 | `podcast` | MP3 | -16 LUFS / -1 dBTP | EQ + de-esser + compressor, trilha a -18 dB com ducking |
 | `acessibilidade` | MP3 + Opus | -16 LUFS | Fala 10% mais lenta, pausas maiores, transcrição sincronizada |
 | `video` | MP3 + MP4 1920×1080 | -14 LUFS / -1 dBTP | Forma de onda, título e legendas embutidas |
@@ -164,9 +209,9 @@ Qualquer opção pode ser sobrescrita (ex.: `--preset audiobook --rate 0`).
 | Motor | Qualidade | Internet | Velocidade | Observações |
 |---|---|---|---|---|
 | **Edge Neural** (`edge`) | ★★★★★ neural | Sim | nativa | Vozes pt-BR Francisca, Antonio e Thalita (multilíngue). Informa limites de frases → legendas mais precisas. |
-| **Piper** (`piper`) | ★★★★ neural | Não | nativa | Roda local e privado. Vozes pt-BR: faber, cadu, jeff, edresson. Baixa o modelo (~60 MB) no 1º uso. |
+| **Piper** (`piper`) | ★★★★ neural | Só para baixar o modelo | nativa | Vozes pt-BR: faber, cadu, jeff e edresson. Por padrão, baixa o modelo se ele ainda não estiver presente. |
 | **gTTS** (`gtts`) | ★★★ | Sim | via FFmpeg | Voz do Google Tradutor; sotaques pt-BR e pt-PT. |
-| **eSpeak NG** (`espeak`) | ★★ robótica | Não | nativa | Último recurso, sempre disponível (`apt install espeak-ng`). |
+| **eSpeak NG** (`espeak`) | ★★ robótica | Não | nativa | Disponível quando `espeak-ng` ou `espeak` está no `PATH`. Já vem no Docker. |
 
 No modo `auto` a ordem é **Edge → Piper → gTTS → eSpeak**. Cada trecho tem até 3 tentativas com espera crescente; se um motor falhar de vez, o job inteiro é refeito com o próximo (para não misturar vozes) e o relatório registra o motivo.
 
@@ -218,21 +263,21 @@ Use `--lexicon arquivo.txt`, o campo da interface web, ou salve em `data/pronunc
 
 ## Configuração
 
-Tudo é opcional e definido por variáveis de ambiente (no Docker, copie `.env.example` para `.env`):
+As variáveis de ambiente são opcionais. No Docker, copie `.env.example` para `.env` na raiz do projeto. Na instalação local, defina as variáveis no terminal que vai executar `tta`, por exemplo, `export TTA_ENGINE=piper` no Bash/Zsh, `$env:TTA_ENGINE = 'piper'` no PowerShell ou `set TTA_ENGINE=piper` no Prompt de Comando.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `TTA_DATA_DIR` | `data` | Pasta base (saídas, cache, jobs, vozes) |
-| `TTA_OUTPUT_DIR` | `data/saida` | Saída do CLI e da pasta monitorada |
-| `TTA_ENGINE` | `auto` | Motor padrão |
-| `TTA_LANG` | `pt-BR` | Idioma padrão |
+| `TTA_OUTPUT_DIR` | `data/saida` | Saída do CLI e do `tta watch` local. O serviço `watcher` do Compose usa `/data/saida`. |
+| `TTA_ENGINE` | `auto` | Motor padrão de `tta synth`. Para escolher o motor por arquivo no watcher, use a chave `engine` no JSON de opções. |
+| `TTA_LANG` | `pt-BR` | Idioma padrão de `tta synth` e `tta watch`. |
 | `TTA_MAX_JOBS` | `2` | Jobs simultâneos na interface web |
 | `TTA_MAX_WORKERS` | `4` | Trechos sintetizados em paralelo |
 | `TTA_MAX_CHARS` | `500000` | Limite de caracteres por texto |
 | `TTA_MAX_UPLOAD_MB` | `50` | Limite por arquivo enviado |
 | `TTA_JOB_TTL_DAYS` | `7` | Apaga jobs concluídos após N dias (0 = nunca) |
 | `TTA_CACHE_MAX_MB` | `2048` | Tamanho máximo do cache de trechos |
-| `TTA_PIPER_VOICES_DIR` | `data/piper-voices` | Pastas de modelos Piper (separadas por `:`) |
+| `TTA_PIPER_VOICES_DIR` | `data/piper-voices` | Pastas de modelos Piper. Separe por `:` no Linux, macOS e em contêineres, ou por `;` no Windows local. A imagem Docker usa `/data/piper-voices:/opt/piper-voices`. |
 | `TTA_PIPER_AUTO_DOWNLOAD` | `true` | Baixa a voz Piper no primeiro uso |
 | `TTA_LEXICON` | `data/pronuncia.txt` | Dicionário de pronúncia global |
 | `TTA_PROXY` | — | Proxy HTTP para o Edge TTS |
@@ -250,18 +295,17 @@ Documentação interativa em `http://localhost:8000/docs`.
 | `GET` | `/api/capabilities` | Motores, recursos do FFmpeg, formatos, perfis e limites |
 | `GET` | `/api/voices?engine=auto&lang=pt` | Vozes disponíveis |
 | `POST` | `/api/preview` | Amostra curta em MP3 (`{"voice": "...", "rate": 0, "pitch": 0}`) |
-| `POST` | `/api/jobs` | Cria um job (multipart: `options` JSON + `text` ou `file`, e opcionalmente `music`, `intro`, `outro`, `cover`, `background`, `lexicon`) |
+| `POST` | `/api/jobs` | Cria um job com `options` em JSON e `text` ou `file` em um formulário multipart. Os campos opcionais são os arquivos `music`, `intro`, `outro`, `cover` e `background`, além do texto `lexicon`. |
 | `GET` | `/api/jobs` · `/api/jobs/{id}` | Lista / detalha jobs |
 | `GET` | `/api/jobs/{id}/events` | Progresso em tempo real (Server-Sent Events) |
 | `POST` | `/api/jobs/{id}/cancel` | Cancela |
 | `DELETE` | `/api/jobs/{id}` | Exclui o job e seus arquivos |
 | `GET` | `/api/jobs/{id}/files/{nome}` · `/api/jobs/{id}/zip` | Baixa um arquivo (com suporte a Range) ou tudo em ZIP |
 
-Exemplo:
+Exemplo no Bash, a partir da raiz do repositório. No PowerShell ou no Prompt de Comando, use `curl.exe` no lugar de `curl`.
 
 ```bash
-curl -F 'options={"preset":"podcast","voice":"pt-BR-AntonioNeural"}' \
-     -F 'file=@episodio.md' -F 'music=@trilha.mp3' http://localhost:8000/api/jobs
+curl -F "options=<exemplos/audiobook.json" -F "file=@exemplos/exemplo.md" http://localhost:8000/api/jobs
 ```
 
 ## Arquitetura
@@ -296,25 +340,31 @@ src/texto_to_audio/
 
 ## Desenvolvimento
 
-```bash
-pip install -e ".[all,dev]"
-make test      # pytest (não precisa de internet: usa um motor de voz falso + FFmpeg real)
-make lint      # ruff
-make format
+Com a `.venv` ativa, os comandos abaixo funcionam em Windows, Linux e macOS.
+
+```text
+python -m pip install -e ".[all,dev]"
+python -m pytest -q
+python -m ruff check src tests
+python -m ruff format --check src tests
 ```
 
-O CI (GitHub Actions) roda lint e testes em Python 3.11, 3.12 e 3.13 e valida a imagem Docker a cada push/PR.
+Os testes de síntese usam um motor de voz simulado e pulam os casos que precisam de `ffmpeg` e `ffprobe` quando os binários estão ausentes. Com `make` instalado, também estão disponíveis `make test`, `make lint` e `make format`.
+
+O CI (GitHub Actions) roda lint e testes no Ubuntu com Python 3.11, 3.12 e 3.13 e valida a imagem Docker em pushes para `main` e em pull requests.
 
 ## Solução de problemas
 
 | Sintoma | Solução |
 |---|---|
-| `FFmpeg/ffprobe não encontrados` | Instale o FFmpeg ou use o Docker. Rode `tta doctor`. |
-| “Todos os motores de voz falharam” | Veja o motivo de cada motor na mensagem. Sem internet, instale o Piper (`pip install -e ".[piper]"`) e baixe a voz antes: `tta download-voice pt_BR-faber-medium`. |
+| `source` não reconhecido no PowerShell | Use `Activate.ps1` ou os comandos diretos da [seção do PowerShell](#windows-com-powershell). |
+| `FFmpeg/ffprobe não encontrados` | Confira `ffmpeg -version` e `ffprobe -version` no mesmo terminal de `tta doctor`. No Docker, use `docker compose exec web tta doctor`. |
+| A interface mostra `FFmpeg ausente` depois de instalar pelo WinGet | Encerre `tta serve` com `Ctrl+C`. No PowerShell que vai executar o servidor, rode `$env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')` para carregar o `PATH` atualizado do usuário. Rode `tta doctor` e inicie `tta serve` novamente. |
+| “Todos os motores de voz falharam” | Veja o motivo de cada motor na mensagem. Para preparar a instalação local para uso offline, instale o Piper e rode `tta download-voice pt_BR-faber-medium` enquanto há internet. |
 | Erro de certificado no Edge em rede corporativa | Defina `TTA_CA_BUNDLE` com o certificado da empresa (e `TTA_PROXY` se houver proxy). |
 | PDF sem texto | O PDF é digitalizado: aplique OCR (`ocrmypdf entrada.pdf saida.pdf`). |
 | Pronúncia errada de siglas | Use o [dicionário de pronúncia](#dicionário-de-pronúncia). |
-| Vídeo demorado | Vídeo 1080p é a etapa mais pesada; use `--video-style none` ou o formato quadrado. |
+| Vídeo demorado | Para gerar apenas áudio e seus arquivos auxiliares, escolha um perfil como `padrao` e omita `--video`. Se quiser manter o MP4, use `--video-style none` para remover a visualização da forma de onda. |
 | Permissão negada em `./data` (Docker no Linux) | O contêiner ajusta as permissões no início; se persistir: `sudo chown -R 1000:1000 data`. |
 
 ## Uso responsável e licenças

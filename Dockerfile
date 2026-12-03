@@ -8,7 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TTA_DATA_DIR=/data \
     TTA_PIPER_VOICES_DIR=/data/piper-voices:/opt/piper-voices
 
-RUN apt-get update \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

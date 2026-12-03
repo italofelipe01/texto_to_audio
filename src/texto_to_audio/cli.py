@@ -235,7 +235,7 @@ def _print_result(result: JobResult) -> None:
     report = result.report
     loud = report["loudness"]
     minutes, seconds = divmod(int(round(report["duration"])), 60)
-    print(f"\n✔ {report['title']} — {minutes}min{seconds:02d}s")
+    print(f"\n[OK] {report['title']} — {minutes}min{seconds:02d}s")
     print(f"  Voz: {report['voice']} ({report['engine_label']})")
     if report["fallbacks"]:
         print("  Motores que falharam antes: " + "; ".join(report["fallbacks"]))
@@ -294,7 +294,7 @@ def cmd_synth(args: argparse.Namespace, settings: Settings) -> int:
             )
         except PipelineError as exc:
             progress.close()
-            print(f"✘ {exc}", file=sys.stderr)
+            print(f"[ERRO] {exc}", file=sys.stderr)
             exit_code = 1
             continue
         except KeyboardInterrupt:
@@ -394,7 +394,7 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         return 0 if healthy else 1
 
     def mark(flag: bool) -> str:
-        return "✔" if flag else "✘"
+        return "[OK]" if flag else "[X]"
 
     print(
         f"Texto para Áudio {report['version']} — Python {report['python']} — {report['platform']}"
@@ -426,7 +426,7 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         for name, reachable in report["network"].items():
             print(f"    {mark(reachable)} {name}")
     print(f"\nDados em: {report['paths']['data']}")
-    print("\nTudo pronto!" if healthy else "\nCorrija os itens marcados com ✘ acima.")
+    print("\nTudo pronto!" if healthy else "\nCorrija os itens marcados com [X] acima.")
     return 0 if healthy else 1
 
 
@@ -472,9 +472,9 @@ def cmd_download_voice(args: argparse.Namespace, settings: Settings) -> int:
         try:
             path = engine.download(voice)
         except Exception as exc:
-            print(f"✘ {voice}: {exc}", file=sys.stderr)
+            print(f"[ERRO] {voice}: {exc}", file=sys.stderr)
             return 1
-        print(f"✔ {voice} → {path}")
+        print(f"[OK] {voice}: {path}")
     return 0
 
 

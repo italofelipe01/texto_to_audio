@@ -286,7 +286,7 @@ class FFmpeg:
                     str(path),
                 ],
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 errors="replace",
                 timeout=60,
             )
@@ -880,7 +880,12 @@ def render_video(
         wrap = 22 if portrait else (28 if width == height else 40)
         lines = textwrap.wrap(title, wrap, max_lines=4, placeholder=" …")
         font = _find_font()
-        font_opt = f"fontfile='{font}'" if font else "font=Sans"
+        font_opt = "font=Sans"
+        if font:
+            # A relative filename keeps Windows drive letters out of the filter graph.
+            local_font = workdir / f"title-font{Path(font).suffix}"
+            shutil.copyfile(font, local_font)
+            font_opt = f"fontfile={local_font.name}"
         size = int(height * (0.038 if portrait else 0.06))
         top = int(height * (0.10 if portrait else 0.08))
         # one drawtext per line so every line is centered (works on any FFmpeg version)

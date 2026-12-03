@@ -38,6 +38,18 @@ def test_doctor_json(capsys, env):
     assert code in (0, 1)
 
 
+def test_doctor_with_windows_code_page(monkeypatch, env):
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:strict")
+    proc = subprocess.run(
+        [sys.executable, "-m", "texto_to_audio", "doctor"],
+        capture_output=True,
+        encoding="cp1252",
+    )
+    assert not proc.stderr
+    assert "Motores de voz" in proc.stdout
+    assert "[OK]" in proc.stdout or "[X]" in proc.stdout
+
+
 def test_voices_json(capsys, env, fake_engine):
     assert cli.main(["voices", "--engine", "fake", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["id"] == "fake-voice"
