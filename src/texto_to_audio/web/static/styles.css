@@ -339,3 +339,33 @@ kbd { font-family: var(--mono); font-size: .75rem; border: 1px solid var(--borde
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Mode switch and transcription */
+[hidden] { display: none !important; }
+.mode-switch {
+  display: flex; gap: 4px; padding: 4px; margin: 16px auto 0; width: min(420px, calc(100% - 32px));
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+.mode-switch button { flex: 1; border: 0; background: transparent; padding: 8px 10px; border-radius: 9px; cursor: pointer; color: var(--muted); font-weight: 650; }
+.mode-switch button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+#forms:focus { outline: none; }
+.dropzone:focus-within { outline: 3px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 2px; }
+.alert code { display: block; margin-top: 6px; font-family: var(--mono); font-size: .8rem; user-select: all; }
+.alert code:empty { display: none; }
+#stt-unavailable { margin: 0 0 12px; }
+.upload progress { width: 100%; height: 10px; accent-color: var(--primary); }
+.progress.indeterminate .bar { width: 35% !important; animation: slide 1.4s ease-in-out infinite alternate; }
+@keyframes slide { from { margin-left: 0; } to { margin-left: 65%; } }
+#stt-result audio { width: 100%; margin-bottom: 8px; }
+#stt-result h3 { margin: 16px 0 6px; font-size: .92rem; }
+#stt-result h3 span { font-weight: 400; }
+.transcript.reading { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; }
+.segments { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.segments button {
+  width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; text-align: left;
+  border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 7px 10px; cursor: pointer;
+}
+.segments button:hover { border-color: var(--primary); }
+.segments button[aria-current="true"] { background: var(--highlight); border-color: var(--primary); }
+.segments time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .82rem; padding-top: 2px; }
+.segments span { overflow-wrap: anywhere; }

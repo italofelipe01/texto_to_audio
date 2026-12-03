@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -89,3 +91,43 @@ def fake_engine():
     yield FakeEngine
     engines.unregister_engine("fake")
     engines.unregister_engine("broken")
+
+
+class FakeRecognizer:
+    """Stands in for faster-whisper. Picklable, so it also runs in the child process."""
+
+    name = "fake-asr"
+    compute_type = "int8"
+
+    def __init__(self, segments=((0.2, 0.9, " Bom dia."),), *, behaviour="ok", language="pt"):
+        self.segments = list(segments)
+        self.behaviour = behaviour  # ok | hang | crash | fail
+        self.language = language
+
+    def version(self):
+        return "0"
+
+    def load(self):
+        pass
+
+    def transcribe(self, wav_path, language):
+        def generate():
+            if self.behaviour == "crash":
+                os._exit(3)
+            if self.behaviour == "fail":
+                raise ValueError("texto secreto")
+            if self.behaviour == "hang":
+                time.sleep(120)
+            yield from self.segments
+
+        return language or self.language, generate()
+
+
+def make_media(path: Path, seconds: float = 1.5, *extra: str) -> Path:
+    """A tone in whatever container the extension asks for."""
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"]
+        + ["-i", f"sine=f=300:d={seconds}:sample_rate=48000", *extra, str(path)],
+        check=True,
+    )
+    return path

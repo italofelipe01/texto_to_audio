@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 from texto_to_audio import cli
+from texto_to_audio.transcription import TranscriptionPipeline
 
-from conftest import needs_ffmpeg
+from conftest import FakeRecognizer, make_media, needs_ffmpeg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -118,3 +119,43 @@ def test_legacy_launcher_still_works(env):
         check=True,
     )
     assert "--no-play" in proc.stdout
+
+
+def test_transcribe_argument_and_availability_errors(capsys, env):
+    source = env / "a.wav"
+    assert cli.main(["transcribe", str(source)]) == 2
+    source.write_bytes(b"x")
+    assert cli.main(["transcribe", str(env / "nota.txt")]) == 2
+    assert cli.main(["transcribe", str(source), "--lang", "zz"]) == 2
+    assert cli.main(["transcribe", str(source), "--formats", "pdf"]) == 2
+    assert cli.main(["transcribe", str(source)]) == 1  # no model installed
+    assert "[ERRO]" in capsys.readouterr().err
+
+
+@needs_ffmpeg
+def test_transcribe_with_fake_recognizer(capsys, env, monkeypatch):
+    def fake(settings):
+        return TranscriptionPipeline(settings, recognizer=FakeRecognizer(), isolate=False)
+
+    monkeypatch.setattr(cli, "TranscriptionPipeline", fake)
+    source = make_media(env / "reunião de hoje.wav")
+    out = env / "saída"
+    assert cli.main(["transcribe", str(source), "--formats", "txt,srt", "-o", str(out)]) == 0
+    assert sorted(p.suffix for p in out.iterdir()) == [".srt", ".txt"]
+    assert cli.main(["transcribe", str(source), "-o", str(out)]) == 1  # collision
+    assert "já existe" in capsys.readouterr().err
+
+
+def test_watch_stt_requires_opt_in_and_rejects_tts_options(capsys, env, monkeypatch):
+    inbox = str(env / "entrada")
+    assert cli.main(["watch", "--mode", "stt", inbox, "--once"]) == 1
+    monkeypatch.setenv("TTA_STT_ENABLED", "true")
+    assert cli.main(["watch", "--mode", "stt", inbox, "--once", "--rate", "10"]) == 2
+    assert cli.main(["watch", "--mode", "stt", inbox, "--once", "--formats", "mp3"]) == 2
+    assert cli.main(["watch", "--mode", "stt", inbox, "--once"]) == 0
+
+
+def test_doctor_reports_transcription(capsys, env):
+    cli.main(["doctor", "--json"])
+    report = json.loads(capsys.readouterr().out)["stt"]
+    assert report["enabled"] is False and report["model"]["state"] == "missing"
