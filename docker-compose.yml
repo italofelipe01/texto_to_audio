@@ -1,10 +1,14 @@
 # Sobe tudo com: docker compose up -d --build
 #   - web:     interface em http://localhost:8000
 #   - watcher: converte automaticamente o que for colocado em ./data/entrada
+#   - watcher-stt (opcional): transcreve o que for colocado em ./data/entrada-stt
 # Configurações opcionais: copie .env.example para .env e ajuste.
 
 x-app: &app
-  build: .
+  build:
+    context: .
+    args:
+      WITH_STT: ${WITH_STT:-false}
   image: texto-to-audio:latest
   volumes:
     - ./data:/data
@@ -22,5 +26,14 @@ services:
   watcher:
     <<: *app
     command: ["tta", "watch", "/data/entrada", "-o", "/data/saida", "--preset", "${TTA_WATCH_PRESET:-padrao}"]
+    healthcheck:
+      disable: true
+
+  # Pasta monitorada de transcrição: docker compose --profile stt up -d
+  # Exige WITH_STT=true, TTA_STT_ENABLED=true e o modelo já baixado.
+  watcher-stt:
+    <<: *app
+    profiles: ["stt"]
+    command: ["tta", "watch", "--mode", "stt", "/data/entrada-stt", "-o", "/data/saida-stt"]
     healthcheck:
       disable: true

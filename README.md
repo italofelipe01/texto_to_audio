@@ -10,6 +10,8 @@ Converte textos e documentos em **áudio com qualidade de estúdio** usando **vo
 
 > Escreva (ou solte um PDF/EPUB/DOCX) → escolha um perfil → receba MP3/M4B com capítulos, legendas sincronizadas, vídeo para YouTube/Reels e um relatório de qualidade.
 
+Também faz o caminho inverso, **[áudio para texto](#áudio-para-texto)**: transcrição local de gravações em TXT, SRT, WebVTT e JSON.
+
 ---
 
 ## Sumário
@@ -17,6 +19,7 @@ Converte textos e documentos em **áudio com qualidade de estúdio** usando **vo
 - [Destaques](#destaques)
 - [Início rápido](#início-rápido)
 - [Interface web](#interface-web)
+- [Áudio para texto](#áudio-para-texto)
 - [Linha de comando](#linha-de-comando)
 - [Automação: pasta monitorada](#automação-pasta-monitorada)
 - [Perfis prontos](#perfis-prontos)
@@ -136,6 +139,20 @@ O resultado aparece com player (forma de onda clicável, velocidade 0,75×–2×
 
 > ⚠️ A interface não tem login. Para expor na internet, coloque-a atrás de um proxy com autenticação (ex.: Caddy/Nginx com basic auth).
 
+## Áudio para texto
+
+Reconhecimento de fala **local, em CPU** (faster-whisper, modelo `small` multilíngue), com foco em português do Brasil. Depois de baixar o modelo, funciona sem internet. É opcional e vem desativado.
+
+```text
+python -m pip install -e ".[all,stt]"
+tta download-model small
+tta transcribe reuniao.m4a --lang pt --formats txt,srt,vtt,json -o saida/reuniao
+```
+
+Para usar na web, defina `TTA_STT_ENABLED=true` antes de `tta serve` e escolha **Áudio para texto**: envio com progresso, player, segmentos clicáveis, cópia do texto, downloads e histórico. Há também pasta monitorada (`tta watch --mode stt`) e a rota `POST /api/transcriptions`.
+
+Instalação por ambiente, Docker, configuração, API, privacidade e limitações: [`docs/TRANSCRICAO.md`](docs/TRANSCRICAO.md).
+
 ## Linha de comando
 
 Com a `.venv` ativa, execute `tta` no terminal. No Docker, use `docker compose exec web tta` para comandos como `doctor` e `presets`. Para converter arquivos com esse comando no Docker, coloque-os no diretório `data` do host e informe os caminhos correspondentes em `/data` no contêiner.
@@ -169,6 +186,8 @@ Outros comandos:
 | `tta watch [pasta]` | Monitora uma pasta e converte o que chegar |
 | `tta serve [--host 0.0.0.0] [--port 8000]` | Interface web |
 | `tta download-voice pt_BR-faber-medium` | Baixa uma voz Piper para uso offline |
+| `tta transcribe gravacao.m4a [-o pasta]` | Transcreve uma gravação |
+| `tta download-model small` | Baixa o modelo de transcrição |
 | `tta cache info\|prune\|clear` | Gerencia o cache de trechos |
 
 Todas as opções: `tta synth --help`. O comando antigo continua funcionando:
@@ -284,6 +303,7 @@ As variáveis de ambiente são opcionais. No Docker, copie `.env.example` para `
 | `TTA_CA_BUNDLE` | — | Certificado extra para redes com inspeção TLS |
 | `TTA_FFMPEG`, `TTA_FFPROBE` | `ffmpeg`, `ffprobe` | Caminhos alternativos dos binários |
 | `TTA_KEEP_WORK` | — | Mantém a pasta temporária `.trabalho` (depuração) |
+| `TTA_STT_ENABLED` | `false` | Ativa a transcrição. Demais variáveis `TTA_STT_*` em [`docs/TRANSCRICAO.md`](docs/TRANSCRICAO.md#configuração) |
 
 ## API REST
 
@@ -332,6 +352,9 @@ src/texto_to_audio/
 ├── engines/          # edge, piper, gtts, espeak + fallback automático
 ├── ffmpeg.py         # todas as etapas de pós-produção
 ├── subtitles.py      # SRT, WebVTT e transcrição
+├── transcription.py  # áudio para texto: mídia → reconhecimento → arquivos
+├── asr.py            # adaptador do faster-whisper e processo filho
+├── stt_models.py     # catálogo e download verificado dos modelos
 ├── presets.py        # opções de job e perfis prontos
 ├── cache.py          # cache de trechos sintetizados
 ├── watch.py          # pasta monitorada
@@ -373,6 +396,7 @@ O CI (GitHub Actions) roda lint e testes no Ubuntu com Python 3.11, 3.12 e 3.13 
 - O motor **Edge** usa o serviço de leitura em voz alta do Microsoft Edge por meio da biblioteca não oficial `edge-tts`; o **gTTS** usa o Google Tradutor de forma não oficial. Ambos podem mudar sem aviso e são indicados para uso pessoal, educacional e de acessibilidade. Para uso comercial em escala, prefira serviços oficiais (ex.: Azure AI Speech, que tem camada gratuita) ou o **Piper**, que roda localmente.
 - Cada voz Piper tem a própria licença (veja o cartão do modelo em huggingface.co/rhasspy/piper-voices).
 - Use trilhas e imagens livres de direitos ou de sua autoria.
+- Transcreva apenas gravações que você tem autorização para processar, e revise o texto: o reconhecimento automático erra.
 
 Análise técnica completa da versão anterior e o que mudou: [`docs/ANALISE.md`](docs/ANALISE.md) · Histórico: [`CHANGELOG.md`](CHANGELOG.md).
 

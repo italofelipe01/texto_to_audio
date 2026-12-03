@@ -20,6 +20,22 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_positive(name: str, default: int, warnings: list[str]) -> int:
+    value = _env(name)
+    if value is None:
+        return default
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number <= 0:
+        warnings.append(
+            f"TTA_{name} inválido ({value!r}): use um inteiro positivo. Usando {default}."
+        )
+        return default
+    return number
+
+
 def _env_bool(name: str, default: bool) -> bool:
     value = _env(name)
     if value is None:
@@ -49,6 +65,16 @@ class Settings:
     cache_max_mb: int = 2048
     lexicon_file: Path | None = None
     ca_bundle: Path | None = None
+    # -- speech recognition (audio to text) --
+    stt_enabled: bool = False
+    stt_model: str = "small"
+    stt_models_dir: Path | None = None
+    stt_language: str = "pt"
+    stt_max_seconds: int = 3600
+    stt_max_jobs: int = 1
+    stt_queue_size: int = 4
+    stt_timeout_seconds: int = 7200
+    config_warnings: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)
@@ -58,6 +84,8 @@ class Settings:
             self.cache_dir = self.data_dir / "cache"
         if not self.piper_voices_dirs:
             self.piper_voices_dirs = [self.data_dir / "piper-voices"]
+        if self.stt_models_dir is None:
+            self.stt_models_dir = self.data_dir / "stt-models"
 
     @property
     def jobs_dir(self) -> Path:
@@ -70,6 +98,8 @@ class Settings:
         lexicon = _env("LEXICON")
         output = _env("OUTPUT_DIR")
         cache = _env("CACHE_DIR")
+        models = _env("STT_MODELS_DIR")
+        warnings: list[str] = []
         return cls(
             data_dir=data_dir,
             output_dir=Path(output) if output else None,
@@ -91,4 +121,13 @@ class Settings:
             cache_max_mb=_env_int("CACHE_MAX_MB", 2048),
             lexicon_file=Path(lexicon) if lexicon else None,
             ca_bundle=Path(_env("CA_BUNDLE")) if _env("CA_BUNDLE") else None,
+            stt_enabled=_env_bool("STT_ENABLED", False),
+            stt_model=_env("STT_MODEL", "small"),
+            stt_models_dir=Path(models) if models else None,
+            stt_language=_env("STT_LANGUAGE", "pt"),
+            stt_max_seconds=_env_positive("STT_MAX_SECONDS", 3600, warnings),
+            stt_max_jobs=_env_positive("STT_MAX_JOBS", 1, warnings),
+            stt_queue_size=_env_positive("STT_QUEUE_SIZE", 4, warnings),
+            stt_timeout_seconds=_env_positive("STT_TIMEOUT_SECONDS", 7200, warnings),
+            config_warnings=warnings,
         )

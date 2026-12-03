@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes deste projeto. Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Não lançado]
+
+### Adicionado
+- **Áudio para texto** (opcional, extra `stt`): transcrição local com faster-whisper em TXT, SRT, WebVTT e JSON.
+- Comandos `tta transcribe`, `tta download-model` e `tta watch --mode stt`; diagnóstico no `tta doctor`.
+- Rotas `POST /api/transcriptions`, `GET /api/jobs/{id}/transcript` e `/audio`, filtro `?kind=` no histórico e campo `stt` em `/api/capabilities`.
+- Modo **Áudio para texto** na interface web.
+- `WITH_STT` no build Docker, serviço `watcher-stt` (perfil `stt`), job de CI com o modelo real e `scripts/avaliar_stt.py`.
+
+### Alterado
+- Jobs passam a ter `kind` (`tts`/`stt`) e `error_code`; registros antigos são lidos como `tts`.
+- A fila da web só ocupa uma thread com um job apto a rodar, e a exclusão de um job em execução espera o fim das escritas.
+- O ZIP de um job é montado à parte antes de ser publicado.
+
 ## [3.0.0] - 2026-10-05
 
 Reescrita completa como pipeline automatizado de texto para áudio. Análise detalhada em [`docs/ANALISE.md`](docs/ANALISE.md).

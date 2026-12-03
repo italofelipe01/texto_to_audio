@@ -14,6 +14,7 @@ const FILE_LABELS = {
   transcript: "Transcrição (JSON)", waveform: "Forma de onda (PNG)", peaks: "Picos da onda (JSON)",
   cover: "Capa (JPG)", report: "Relatório técnico (JSON)",
 };
+const STT_FILE_LABELS = { txt: "Texto (TXT)", srt: "Legendas SRT", vtt: "Legendas WebVTT", json: "Segmentos (JSON)" };
 const STATUS_LABELS = { queued: "Na fila", running: "Processando", done: "Concluído", error: "Falhou", cancelled: "Cancelado" };
 const AUDIO_ORDER = ["mp3", "m4a", "m4b", "opus", "flac", "wav"];
 
@@ -30,6 +31,7 @@ const state = {
   chapters: [],
   currentSentence: -1,
   file: null,
+  mode: "tts",
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -391,7 +393,9 @@ function initContent() {
   document.addEventListener("drop", (e) => {
     e.preventDefault();
     const file = e.dataTransfer && e.dataTransfer.files[0];
-    if (file) { setTab("file"); setFile(file); }
+    if (!file) return;
+    if (state.mode === "stt") setSttFile(file);
+    else { setTab("file"); setFile(file); }
   });
   $("#text").addEventListener("input", () => { updateTextStats(); saveDraft(); });
   $("#clear-text").addEventListener("click", () => { $("#text").value = ""; updateTextStats(); saveDraft(); $("#text").focus(); });
@@ -431,6 +435,7 @@ async function preview() {
 
 async function submit(event) {
   if (event) event.preventDefault();
+  if (state.mode === "stt") return submitTranscription();
   const usingFile = !$("#panel-file").hidden;
   const text = $("#text").value.trim();
   if (usingFile && !state.file) { toast("Escolha um arquivo para converter.", "error"); return; }
@@ -480,6 +485,7 @@ function openJob(id, initial) {
     const source = new EventSource(`/api/jobs/${id}/events`);
     state.events = source;
     source.onmessage = (e) => {
+      if (state.events !== source) return;
       const job = JSON.parse(e.data);
       renderJob(job);
       if (TERMINAL.has(job.status)) { source.close(); state.events = null; loadHistory(); }
@@ -496,6 +502,7 @@ function startPolling(id) {
   state.poll = setInterval(async () => {
     try {
       const job = await api(`/api/jobs/${id}`);
+      if (!state.job || state.job.id !== id) return; // late answer for another job
       renderJob(job);
       if (TERMINAL.has(job.status)) { clearInterval(state.poll); state.poll = null; loadHistory(); }
     } catch (_) { clearInterval(state.poll); state.poll = null; }
@@ -508,21 +515,33 @@ function renderJob(job) {
   const card = $("#job-card");
   card.hidden = false;
   card.classList.toggle("running", job.status === "running");
-  $("#job-title").textContent = job.title || job.source_name || "Novo áudio";
+  const stt = job.kind === "stt";
+  $("#job-title").textContent = job.title || job.source_name || (stt ? "Transcrição" : "Novo áudio");
   const badge = $("#job-badge");
   badge.textContent = STATUS_LABELS[job.status] || job.status;
   badge.className = `badge ${job.status}`;
   const pct = Math.round((job.progress || 0) * 100);
   $("#job-bar").style.width = `${pct}%`;
-  $(".progress", card).setAttribute("aria-valuenow", String(pct));
-  $("#job-stage").textContent = job.status === "running" ? `${job.stage} · ${pct}%` : job.stage || "";
+  // Decoding and model loading give no measurable progress.
+  const indeterminate = stt && job.status === "running" && (job.progress || 0) < 0.1;
+  const bar = $(".progress", card);
+  bar.classList.toggle("indeterminate", indeterminate);
+  if (indeterminate) bar.removeAttribute("aria-valuenow");
+  else bar.setAttribute("aria-valuenow", String(pct));
+  $("#job-stage").textContent = job.status === "running" && !indeterminate ? `${job.stage} · ${pct}%` : job.stage || "";
+  // Screen readers hear stage changes, not every percentage.
+  const announce = $("#job-announce");
+  const message = `${STATUS_LABELS[job.status] || job.status}: ${job.stage || ""}`;
+  if (announce.textContent !== message) announce.textContent = message;
   $("#job-progress").hidden = job.status === "done";
   $("#cancel-btn").hidden = TERMINAL.has(job.status);
   const error = $("#job-error");
   error.hidden = !job.error;
   error.textContent = job.error || "";
-  if (job.status === "done" && (!previous || previous.id !== job.id || previous.status !== "done" || $("#job-result").hidden)) {
-    showResult(job);
+  const result = $(stt ? "#stt-result" : "#job-result");
+  if (job.status === "done" && (!previous || previous.id !== job.id || previous.status !== "done" || result.hidden)) {
+    if (stt) showTranscription(job);
+    else showResult(job);
   }
 }
 
@@ -544,6 +563,7 @@ function resetResult() {
   state.sentences = [];
   state.chapters = [];
   state.currentSentence = -1;
+  resetTranscription();
 }
 
 async function showResult(job) {
@@ -766,10 +786,13 @@ async function loadHistory() {
   try { jobs = (await api("/api/jobs")).jobs; } catch (_) { return; }
   const list = $("#history");
   list.replaceChildren();
-  if (!jobs.length) { list.append(el("li", { class: "muted" }, "Nenhum áudio gerado ainda.")); return; }
+  if (!jobs.length) { list.append(el("li", { class: "muted" }, "Nada por aqui ainda.")); return; }
   for (const job of jobs) {
-    const details = [STATUS_LABELS[job.status] || job.status, fmtDate(job.created_at)];
+    const stt = job.kind === "stt";
+    const details = [stt ? "Áudio → texto" : "Texto → áudio", STATUS_LABELS[job.status] || job.status, fmtDate(job.created_at)];
     if (job.duration) details.push(fmtDuration(job.duration));
+    if (stt && job.status === "done" && job.speech_detected === false) details.push("Nenhuma fala detectada");
+    if (stt && job.status === "error" && job.error) details.push(job.error);
     list.append(el("li", { class: "item" },
       el("button", {
         type: "button", class: "open", dataset: { id: job.id },
@@ -780,7 +803,7 @@ async function loadHistory() {
       el("button", {
         type: "button", class: "del", title: "Excluir", "aria-label": `Excluir ${job.title || "job"}`,
         onclick: async () => {
-          if (!confirm("Excluir este áudio e todos os arquivos gerados?")) return;
+          if (!confirm("Excluir este item e todos os arquivos gerados?")) return;
           try {
             await api(`/api/jobs/${job.id}`, { method: "DELETE" });
             if (state.job && state.job.id === job.id) { stopTracking(); resetResult(); $("#job-card").hidden = true; history.replaceState(null, "", location.pathname); }
@@ -798,6 +821,7 @@ async function init() {
   initTheme();
   initContent();
   initPlayer();
+  initTranscription();
   try {
     state.caps = await api("/api/capabilities");
   } catch (err) {
@@ -814,6 +838,7 @@ async function init() {
   $("#file").accept = caps.extensions.join(",");
   $("#file-help").textContent = `TXT, Markdown, HTML, DOCX, ODT, EPUB e PDF · até ${caps.limits.max_upload_mb} MB`;
   restoreForm();
+  applyTranscriptionCaps(caps.stt);
   if (!caps.ffmpeg.video) {
     for (const input of $$("#video-choice input")) if (input.value) input.disabled = true;
   }

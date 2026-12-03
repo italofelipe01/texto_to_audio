@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Converta textos e documentos em áudio com vozes neurais gratuitas e pós-produção profissional com FFmpeg.">
+  <meta name="description" content="Converta textos e documentos em áudio com vozes neurais gratuitas e transcreva gravações localmente.">
   <title>Texto para Áudio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M8 13v6M12 10v12M16 7v18M20 11v10M24 14v4' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
+  <script src="/static/stt.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#job-form">Pular para o formulário</a>
+  <a class="skip-link" href="#forms">Pular para o formulário</a>
 
   <header class="topbar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 13v6M12 10v12M16 7v18M20 11v10M24 14v4"/></svg>
       <div>
         <h1>Texto para Áudio</h1>
-        <p>Vozes neurais gratuitas + pós-produção com FFmpeg</p>
+        <p>Narração com vozes gratuitas e transcrição local</p>
       </div>
     </div>
     <div class="status" id="status" aria-label="Estado do sistema"><span class="pill">Carregando…</span></div>
@@ -26,7 +27,13 @@
     </button>
   </header>
 
+  <div class="mode-switch" role="group" aria-label="O que você quer fazer">
+    <button type="button" data-mode="tts" aria-pressed="true">Texto para áudio</button>
+    <button type="button" data-mode="stt" aria-pressed="false">Áudio para texto</button>
+  </div>
+
   <main class="layout">
+    <div class="column" id="forms" tabindex="-1">
     <form id="job-form" class="column" novalidate>
       <!-- 1. Conteúdo -->
       <section class="card" aria-labelledby="h-content">
@@ -198,6 +205,50 @@
       </div>
     </form>
 
+    <form id="stt-form" class="column" novalidate hidden>
+      <section class="card" aria-labelledby="h-recording">
+        <div class="card-head"><span class="step">1</span><h2 id="h-recording">Gravação</h2></div>
+        <div class="alert warn" id="stt-unavailable" role="status" hidden>
+          <span id="stt-reason"></span>
+          <code id="stt-hint"></code>
+        </div>
+        <label class="dropzone" id="stt-dropzone">
+          <input type="file" id="stt-file" class="sr-only">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <strong>Arraste uma gravação aqui ou clique para escolher</strong>
+          <small id="stt-file-help">Áudio ou vídeo com áudio</small>
+          <span class="file-name" id="stt-file-name"></span>
+        </label>
+      </section>
+
+      <section class="card" aria-labelledby="h-recognition">
+        <div class="card-head"><span class="step">2</span><h2 id="h-recognition">Transcrição</h2></div>
+        <label class="field"><span>Idioma da fala</span><select id="stt-lang"></select></label>
+        <fieldset class="field">
+          <legend>Arquivos para baixar</legend>
+          <div class="checks" id="stt-formats"></div>
+        </fieldset>
+        <p class="hint">O reconhecimento roda no próprio servidor; a gravação não é enviada a serviços externos.</p>
+      </section>
+
+      <div class="upload" id="upload" hidden>
+        <progress id="upload-bar" max="100" value="0" aria-label="Envio da gravação"></progress>
+        <div class="meta-row">
+          <span id="upload-status">Enviando…</span>
+          <button type="button" class="link danger" id="upload-cancel">Cancelar envio</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="btn primary" id="stt-submit" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          Transcrever
+        </button>
+        <span class="muted kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+      </div>
+    </form>
+    </div>
+
     <aside class="column">
       <section class="card job" id="job-card" hidden aria-labelledby="job-title">
         <div class="card-head">
@@ -207,7 +258,8 @@
         <div id="job-progress">
           <div class="progress" role="progressbar" aria-labelledby="job-stage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar" id="job-bar"></div></div>
           <div class="meta-row">
-            <span id="job-stage" aria-live="polite">Na fila</span>
+            <span id="job-stage">Na fila</span>
+            <span class="sr-only" id="job-announce" aria-live="polite"></span>
             <button type="button" class="link danger" id="cancel-btn">Cancelar</button>
           </div>
         </div>
@@ -251,6 +303,26 @@
             <dl class="report" id="report"></dl>
           </div>
         </div>
+
+        <div id="stt-result" hidden>
+          <p class="alert warn" id="stt-nospeech" hidden>Nenhuma fala detectada.</p>
+          <audio id="stt-audio" controls preload="metadata" aria-label="Gravação"></audio>
+          <p class="hint" id="stt-audio-error" hidden>Não foi possível reproduzir o áudio neste navegador. O texto continua disponível.</p>
+          <div class="meta-row">
+            <span class="muted" id="stt-meta"></span>
+            <button type="button" class="btn secondary" id="stt-copy">Copiar</button>
+          </div>
+          <p class="hint" id="stt-warnings"></p>
+          <div id="stt-content">
+            <h3>Texto</h3>
+            <div class="transcript reading" id="stt-text" tabindex="0" aria-label="Texto transcrito"></div>
+            <h3>Segmentos <span class="muted">(clique para ouvir)</span></h3>
+            <ol class="segments" id="stt-segments"></ol>
+          </div>
+          <h3>Downloads</h3>
+          <ul class="downloads" id="stt-downloads"></ul>
+          <a class="btn secondary block" id="stt-zip" href="#">Baixar tudo (.zip)</a>
+        </div>
       </section>
 
       <section class="card" aria-labelledby="h-history">
@@ -260,7 +332,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
           </button>
         </div>
-        <ul class="history" id="history"><li class="muted">Nenhum áudio gerado ainda.</li></ul>
+        <ul class="history" id="history"><li class="muted">Nada por aqui ainda.</li></ul>
       </section>
     </aside>
   </main>

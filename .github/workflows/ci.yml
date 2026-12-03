@@ -33,6 +33,36 @@ jobs:
       - name: Diagnóstico
         run: tta doctor
 
+  stt-modelo:
+    name: Transcrição com o modelo real
+    runs-on: ubuntu-latest
+    env:
+      TTA_DATA_DIR: ${{ github.workspace }}/.stt-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Instalar dependências
+        run: pip install -e ".[web,piper,stt,dev]"
+      - name: Cache dos pesos
+        uses: actions/cache@v4
+        with:
+          path: .stt-ci
+          # Troque a chave junto com a revisão do catálogo (stt_models.py).
+          key: stt-small-536b0662742c-faber-medium
+      - name: Provisionar modelo e voz de teste
+        run: |
+          tta download-model small
+          tta download-voice pt_BR-faber-medium
+      - name: Transcrição offline
+        env:
+          TTA_TEST_REAL_MODEL: "1"
+        run: pytest -q tests/test_stt_model.py
+
   docker:
     name: Imagem Docker
     runs-on: ubuntu-latest
@@ -56,3 +86,18 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://localhost:8000/api/health && break; sleep 1; done
           curl -fs http://localhost:8000/api/capabilities > /dev/null
           docker rm -f tta
+      - name: Build com transcrição
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: texto-to-audio:stt
+          build-args: |
+            PIPER_VOICES=
+            WITH_STT=true
+          cache-from: type=gha
+      - name: Smoke test da imagem com transcrição (sem rede)
+        run: |
+          docker run --rm --network none texto-to-audio:stt python -c "import faster_whisper"
+          docker run --rm --network none texto-to-audio:stt tta doctor

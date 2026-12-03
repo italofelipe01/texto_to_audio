@@ -16,7 +16,9 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install ".[web,pdf,piper]"
+# Transcrição (áudio para texto) é opcional: --build-arg WITH_STT=true
+ARG WITH_STT=false
+RUN extras="web,pdf,piper";     if [ "$WITH_STT" = "true" ]; then extras="$extras,stt"; fi;     pip install ".[$extras]"
 
 # Voz neural offline pré-instalada, usada automaticamente quando não há internet.
 # Para pular: docker build --build-arg PIPER_VOICES="" .

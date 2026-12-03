@@ -11,12 +11,23 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .asr import FasterWhisperRecognizer
 from .config import Settings
 from .engines import engine_names, get_engine
 from .ffmpeg import FORMATS, VIDEO_SIZES, FFmpeg
+from .locks import LockBusy
 from .pipeline import JobResult, Pipeline, PipelineError, slugify
 from .presets import PRESETS, JobOptions
+from .stt_models import CATALOG, ModelError, ModelStore
 from .text import parse_lexicon
+from .transcription import (
+    INPUT_EXTENSIONS,
+    OUTPUT_FORMATS,
+    TranscriptionError,
+    TranscriptionOptions,
+    TranscriptionPipeline,
+    normalize_language,
+)
 
 logger = logging.getLogger("texto_to_audio")
 
@@ -182,12 +193,40 @@ def build_parser() -> argparse.ArgumentParser:
         "watch", parents=[synth_parent], help="monitora uma pasta e converte o que chegar"
     )
     watch.add_argument(
-        "inbox", type=Path, nargs="?", help="pasta de entrada (padrão: data/entrada)"
+        "inbox",
+        type=Path,
+        nargs="?",
+        help="pasta de entrada (padrão: data/entrada; no modo stt, data/entrada-stt)",
+    )
+    watch.add_argument(
+        "--mode",
+        choices=("tts", "stt"),
+        default="tts",
+        help="tts converte documentos em áudio (padrão); stt transcreve gravações",
     )
     watch.add_argument(
         "--interval", type=float, default=5.0, help="intervalo de verificação em segundos"
     )
     watch.add_argument("--once", action="store_true", help="processa o que existe e sai")
+
+    transcribe = sub.add_parser(
+        "transcribe",
+        help="transcreve uma gravação (áudio para texto)",
+        description=f"Transcreve áudio localmente. Entradas: {' '.join(INPUT_EXTENSIONS)}.",
+    )
+    transcribe.add_argument("input", type=Path, help="arquivo de áudio ou vídeo")
+    transcribe.add_argument(
+        "--lang", help="idioma da fala ou 'auto' (padrão: TTA_STT_LANGUAGE, pt)"
+    )
+    transcribe.add_argument(
+        "--formats", help=f"formatos separados por vírgula: {','.join(OUTPUT_FORMATS)}"
+    )
+    transcribe.add_argument(
+        "-o", "--output", type=Path, help="pasta de saída (precisa ser nova ou estar vazia)"
+    )
+
+    model = sub.add_parser("download-model", help="baixa um modelo de transcrição (offline)")
+    model.add_argument("model", choices=sorted(CATALOG), help="modelo do catálogo")
 
     serve = sub.add_parser("serve", help="inicia a interface web")
     serve.add_argument("--host", default="127.0.0.1")
@@ -375,6 +414,7 @@ def doctor_report(settings: Settings, *, online: bool = False) -> dict:
             "piper_voices": [str(p) for p in settings.piper_voices_dirs],
         },
     }
+    report["stt"] = _stt_report(settings, ff)
     if online:
         report["network"] = {
             "edge (speech.platform.bing.com)": _probe_host("speech.platform.bing.com"),
@@ -384,11 +424,46 @@ def doctor_report(settings: Settings, *, online: bool = False) -> dict:
     return report
 
 
+def _stt_report(settings: Settings, ff: FFmpeg) -> dict:
+    transcriber = TranscriptionPipeline(settings, ff)
+    store = transcriber.models
+    installed, package_reason = FasterWhisperRecognizer.check()
+    state, model_reason = store.status(settings.stt_model)
+    available, code, reason = transcriber.availability()
+    known = settings.stt_model in store.catalog
+    warnings = list(settings.config_warnings)
+    try:
+        normalize_language(settings.stt_language)
+    except TranscriptionError:
+        warnings.append(f"TTA_STT_LANGUAGE inválido ({settings.stt_language!r}). Usando 'pt'.")
+    return {
+        "enabled": settings.stt_enabled,
+        "available": available,
+        "code": code,
+        "reason": reason,
+        "package": {
+            "installed": installed,
+            "version": FasterWhisperRecognizer.version(),
+            "reason": package_reason,
+        },
+        "model": {
+            "id": settings.stt_model,
+            "state": state,
+            "reason": model_reason,
+            "path": str(store.path(settings.stt_model)) if known else None,
+            "revision": store.spec(settings.stt_model).revision if known else None,
+        },
+        "warnings": warnings,
+    }
+
+
 def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     report = doctor_report(settings, online=args.online)
     ff = report["ffmpeg"]
     ok_engines = [e for e in report["engines"] if e["available"]]
-    healthy = ff["available"] and bool(ok_engines)
+    stt = report["stt"]
+    # A transcription problem only fails the diagnosis when transcription was enabled.
+    healthy = ff["available"] and bool(ok_engines) and (stt["available"] or not stt["enabled"])
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if healthy else 1
@@ -421,6 +496,23 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     )
     print(f"    {mark(modules['pypdf'])} leitura de PDF (pip install texto-to-audio[pdf])")
     print(f"    {mark(modules['piper'])} voz offline Piper (pip install texto-to-audio[piper])")
+    package, model = stt["package"], stt["model"]
+    print("\nTranscrição (áudio para texto):")
+    print(
+        f"    {mark(stt['enabled'])} na web "
+        + ("ativada" if stt["enabled"] else "desativada (TTA_STT_ENABLED=true para ativar)")
+    )
+    print(f"    {mark(ff['available'])} FFmpeg e ffprobe")
+    print(
+        f"    {mark(package['installed'])} faster-whisper "
+        + (package["version"] or package["reason"])
+    )
+    print(
+        f"    {mark(model['state'] == 'ok')} modelo {model['id']} "
+        + (f"em {model['path']}" if model["state"] == "ok" else model["reason"])
+    )
+    for warning in stt["warnings"]:
+        print(f"    [X] {warning}")
     if "network" in report:
         print("\nConectividade:")
         for name, reachable in report["network"].items():
@@ -436,9 +528,116 @@ def cmd_presets(_args: argparse.Namespace, _settings: Settings) -> int:
     return 0
 
 
+def cmd_transcribe(args: argparse.Namespace, settings: Settings) -> int:
+    source: Path = args.input
+    if not source.is_file():
+        print(f"Arquivo não encontrado: {source}", file=sys.stderr)
+        return 2
+    if source.suffix.lower() not in INPUT_EXTENSIONS:
+        print(
+            f"Formato não suportado: {source.suffix}. Use: {', '.join(INPUT_EXTENSIONS)}",
+            file=sys.stderr,
+        )
+        return 2
+    transcriber = TranscriptionPipeline(settings)
+    try:
+        options = TranscriptionOptions.from_dict(
+            {"language": args.lang, "formats": args.formats},
+            default_language=transcriber.default_language(),
+        )
+    except TranscriptionError as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 2
+    output_dir = args.output or Path(settings.output_dir) / slugify(source.stem, "transcricao")
+    progress = _Progress(sys.stderr.isatty() and not args.quiet)
+    try:
+        result = transcriber.run(source, options, output_dir, progress)
+    except PipelineError as exc:
+        progress.close()
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:  # the pipeline already stopped its processes and cleaned up
+        progress.close()
+        print("\nCancelado.", file=sys.stderr)
+        return 130
+    progress.close()
+    if not args.quiet:
+        report = result.report
+        if not report["speech_detected"]:
+            print("\n[OK] Nenhuma fala detectada.")
+        else:
+            print(
+                f"\n[OK] {report['segments']} segmentos, idioma {report['language']}, "
+                f"{report['duration']:.1f}s de áudio em {report['elapsed']}s"
+            )
+        for warning in report["warnings"]:
+            print(f"  Aviso: {warning}")
+        print(f"  Arquivos em {result.output_dir}:")
+        for kind, name in result.files.items():
+            print(f"    - {kind:<5} {name}")
+    return 0
+
+
+def cmd_download_model(args: argparse.Namespace, settings: Settings) -> int:
+    store = ModelStore(settings)
+    spec = store.spec(args.model)
+    if not args.quiet:
+        print(
+            f"{spec.label} — {spec.size / 1e6:.0f} MB, licença {spec.license}\n"
+            f"Origem: {spec.source} (revisão {spec.revision})"
+        )
+    progress = _Progress(sys.stderr.isatty() and not args.quiet)
+    try:
+        path = store.download(args.model, progress)
+    except (ModelError, OSError) as exc:
+        progress.close()
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        progress.close()
+        print("\nCancelado.", file=sys.stderr)
+        return 130
+    progress.close()
+    print(f"[OK] {args.model}: {path}")
+    return 0
+
+
+def _watch_stt(args: argparse.Namespace, settings: Settings) -> int:
+    from .watch import watch_transcriptions
+
+    ignored = set(options_from_args(args)) - {"lang", "formats"}
+    if ignored or args.name:
+        print("O modo stt aceita apenas --lang, --formats e -o.", file=sys.stderr)
+        return 2
+    if not settings.stt_enabled:
+        print("Transcrição desativada. Defina TTA_STT_ENABLED=true.", file=sys.stderr)
+        return 1
+    base = {k: v for k, v in (("language", args.lang), ("formats", args.formats)) if v}
+    transcriber = TranscriptionPipeline(settings)
+    try:
+        TranscriptionOptions.from_dict(base, default_language=transcriber.default_language())
+    except TranscriptionError as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 2
+    inbox = args.inbox or Path(settings.data_dir) / "entrada-stt"
+    output = args.output or Path(settings.data_dir) / "saida-stt"
+    try:
+        watch_transcriptions(
+            inbox, output, base, transcriber, interval=args.interval, once=args.once
+        )
+    except (LockBusy, PipelineError) as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nEncerrado.")
+    return 0
+
+
 def cmd_watch(args: argparse.Namespace, settings: Settings) -> int:
     from .watch import watch
 
+    if args.mode == "stt":
+        return _watch_stt(args, settings)
     inbox = args.inbox or Path(settings.data_dir) / "entrada"
     output = args.output or Path(settings.output_dir)
     base = {"lang": settings.default_lang, **options_from_args(args)}
@@ -501,6 +700,8 @@ COMMANDS = {
     "serve": cmd_serve,
     "download-voice": cmd_download_voice,
     "cache": cmd_cache,
+    "transcribe": cmd_transcribe,
+    "download-model": cmd_download_model,
 }
 
 
